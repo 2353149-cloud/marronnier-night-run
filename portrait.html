@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#070612">
-<title>마로니에 나이트 런 세로</title>
+<title>마로니에 나이트 런</title>
 <style>
 /* Layout: one fixed 320x180 pixel canvas, integer-scaled and centred on a midnight letterbox.
    Every visual (scene, sprites, lettering, buttons) is drawn into that canvas at one pixel density. */
@@ -25,17 +25,19 @@ canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;outli
 </style>
 </head>
 <body>
-<div id="wrap"><canvas id="c" width="216" height="384" tabindex="0" aria-label="마로니에 나이트 런 게임 화면. 엔터로 시작, 스페이스바로 점프"></canvas></div>
-<div id="rot" hidden><span>화면을 세로로 세우면 더 크게 플레이할 수 있어요</span></div>
+<div id="wrap"><canvas id="c" width="320" height="180" tabindex="0" aria-label="마로니에 나이트 런 게임 화면. 엔터로 시작, 스페이스바로 점프"></canvas></div>
+<div id="rot" hidden><span>화면을 가로로 돌리면 더 크게 플레이할 수 있어요</span></div>
 <script>
 (async function(){
 'use strict';
 /* ================= constants ================= */
-const PORT=true;                            // portrait build: 216x384, world band shifted down by OY
-const W=PORT?216:320,H=PORT?384:180,OY=PORT?120:0,WH=180,GROUND=158+OY,PATH=146+OY,PX=PORT?50:72;
+// Adaptive frame: the internal pixel size follows the screen. The 180px-tall park band is always fully visible;
+// extra height becomes sky above and flower bed below, extra width becomes look-ahead. Wide screens use the side-by-side title.
+const WH=180;
+let W=320,H=180,OY=0,GROUND=158,PATH=146,PX=72,WIDE=true,SPF=1;
 const G=900,V1=300,V2=270;                     // gravity, 1st/2nd jump speed (px/s)
 const STEP=1/120;                               // fixed physics step
-const SPEED0=PORT?90:112,SPEEDMAX=PORT?168:212,RAMP=PORT?1.3:1.6;
+const SPEED0=112,SPEEDMAX=212,RAMP=1.6;   // scaled by SPF (look-ahead) per run
 const BUFFER=0.14,COYOTE=0.07;
 const C={ink:'#0d0b18',navy:'#111827',deep:'#0a0d1a',night:'#070612',purple:'#3B2F63',purple2:'#4a3f78',purple3:'#5C5383',purpleD:'#2a2148',
   cream:'#FFF3D4',creamD:'#e9d2a2',creamL:'#FFFBF0',lamp:'#ffd36b',lamp2:'#ffb84a',lampD:'#b8742c',lampG:'#6a4a2a',
@@ -56,13 +58,21 @@ const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){
 /* ================= canvas & scaling ================= */
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
 let scale=1;
+let layoutReady=false;
 function fit(){
-  const vv=window.visualViewport,vw=(vv?vv.width:innerWidth),vh=(vv?vv.height:innerHeight);
-  let s=Math.min(vw/W,vh/H);if(s>=1&&Math.floor(s)/s>=.85)s=Math.floor(s);   // integer zoom when it wastes little room; phones fill the screen
-  scale=s;cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';
-  const wrongWay=(PORT?vw>vh:vh>vw)&&matchMedia('(pointer:coarse)').matches;document.getElementById('rot').hidden=!wrongWay;
+  const vv=window.visualViewport,vw=Math.max(200,vv?vv.width:innerWidth),vh=Math.max(200,vv?vv.height:innerHeight);
+  const wide=vw/vh>=1.2,mw=wide?320:216,mh=wide?180:344;
+  let s=Math.min(vw/mw,vh/mh);if(s>=2)s=Math.floor(s);                   // crisp integer zoom whenever pixels are at least 2x
+  let w=Math.floor(vw/s),h=Math.floor(vh/s);w=Math.min(w,wide?540:420);h=Math.min(h,wide?320:560);
+  const changed=w!==W||h!==H||wide!==WIDE||!layoutReady;
+  W=w;H=h;WIDE=wide;scale=s;
+  const extra=H-WH;OY=Math.round(extra*(wide?.6:.55));GROUND=158+OY;PATH=146+OY;PX=wide?72:Math.round(Math.min(64,Math.max(48,W*.23)));
+  SPF=Math.max(.8,Math.min(1,(W-PX)/248));
+  if(changed){cv.width=W;cv.height=H;ctx.imageSmoothingEnabled=false;if(layoutReady)rebake();}
+  cv.style.width=Math.round(W*s)+'px';cv.style.height=Math.round(H*s)+'px';
+  document.getElementById('rot').hidden=true;
 }
-addEventListener('resize',fit);if(window.visualViewport)visualViewport.addEventListener('resize',fit);fit();
+fit();
 
 /* ================= pixel raster helpers ================= */
 const hexCache={};function hex(c){if(hexCache[c])return hexCache[c];const n=parseInt(c.slice(1),16);return hexCache[c]=[n>>16&255,n>>8&255,n&255];}
@@ -237,7 +247,7 @@ const OB={
 function bakeSky(){const g=grid(W,OY+WH);const bands=[[0,C.night],[22+OY,C.deep],[48+OY,C.navy],[86+OY,'#171a33'],[112+OY,'#1d1b3a'],[132+OY,C.purpleD]];
   for(let y=0;y<OY+WH;y++){let c=bands[0][1],n=null;for(let i=0;i<bands.length;i++)if(y>=bands[i][0]){c=bands[i][1];n=bands[i+1];}
     for(let x=0;x<W;x++){let col=c;if(n&&n[0]-y<=3&&(x+y)%2===0&&(n[0]-y<=1||(x%4===0)))col=n[1];P(g,x,y,col);}}
-  const MX=PORT?184:130,MY=PORT?132:22;const r=rng(7);for(let i=0;i<(PORT?70:46);i++){const x=(r()*W)|0,y=(r()*(96+OY))|0;if(Math.hypot(x-MX,y-MY)<16)continue;P(g,x,y,r()<.3?C.cream:'#9a95c8');}
+  const MX=WIDE?Math.round(W*.406):W-32,MY=WIDE?OY+22:OY+12;const r=rng(7);for(let i=0;i<Math.round(W*(96+OY)/670);i++){const x=(r()*W)|0,y=(r()*(96+OY))|0;if(Math.hypot(x-MX,y-MY)<16)continue;P(g,x,y,r()<.3?C.cream:'#9a95c8');}
   // moon
   const mx=MX,my=MY;for(let y=-14;y<=14;y++)for(let x=-14;x<=14;x++){const d=Math.hypot(x,y);if(d>11&&d<13.5&&(x+y)%2===0)P(g,mx+x,my+y,C.purpleD);}
   E(g,mx,my,9,9,C.cream);E(g,mx+3,my+2,2.4,2,C.creamD);E(g,mx-3,my-2,1.6,1.4,C.creamD);E(g,mx+1,my-4,1,1,C.creamD);
@@ -304,7 +314,7 @@ function bakeSoil(){const TW=144,hh=Math.max(1,H-OY-WH),g=grid(TW,hh),r=rng(55);
     if(r()<.3){const fc=r()<.6?C.cream:(r()<.5?C.pink:C.lav);P(g,x,y-h,fc);P(g,x-1,y-h+1,fc);P(g,x+1,y-h+1,fc);}}
   for(let i=0;i<10;i++){const x=(r()*TW)|0,y=(r()*hh)|0;E(g,x,y,2,1.3,C.stoneD);P(g,x-1,y-1,C.stoneL);}
   return toCanvas(g);}
-const SKY=bakeSky(),FAR=bakeFar(),MID=bakeMid(),GROUND_T=bakeGround(),SOIL=PORT?bakeSoil():null;
+let SKY=null,SOIL=null,VEIL=null;const FAR=bakeFar(),MID=bakeMid(),GROUND_T=bakeGround();
 // glow halo frames for lamps (dithered rings, no blur)
 function halo(r1){const s=36,g=grid(s,s),c=s/2;for(let y=0;y<s;y++)for(let x=0;x<s;x++){const d=Math.hypot(x+.5-c,y+.5-c);
   if(d<r1*.45&&(x+y)%2===0)P(g,x,y,C.lamp2);else if(d<r1*.75&&(x%2===0&&y%2===0))P(g,x,y,C.lampD);else if(d<r1&&(x%4===0&&y%4===(x%8?2:0)))P(g,x,y,C.lampG);}return toCanvas(g);}
@@ -327,7 +337,8 @@ function buildLogoFromMask(img,S){const mw=img.width,mh=img.height,c0=document.c
     P(g,x,y,ly>=4?C.creamD:C.cream);if(!m[i-gw])P(g,x,y,C.creamL);}
   return toCanvas(g);}
 const TITLE_LOGO=LOGO_MASK?buildLogoFromMask(LOGO_MASK,4):buildLogo(['마로니에','나이트 런']);
-const VEIL=(()=>{const g=grid(W,H);for(let y=0;y<112;y++)for(let x=140;x<W;x++){const edge=Math.min(x-140,112-y);if(edge<6?((x+y)%4===0):((x+y)%2===0))P(g,x,y,C.night);}return toCanvas(g);})();
+function bakeVeil(){const x0=Math.round(W*.44),y1=OY+112;const g=grid(W,H);for(let y=0;y<y1;y++)for(let x=x0;x<W;x++){const edge=Math.min(x-x0,y1-y);if(edge<6?((x+y)%4===0):((x+y)%2===0))P(g,x,y,C.night);}return toCanvas(g);}
+function rebake(){SKY=bakeSky();SOIL=H-OY-WH>0?bakeSoil():null;VEIL=WIDE?bakeVeil():null;buildUI();}
 
 /* ================= audio (Web Audio, made here) ================= */
 let AC=null,master=null,musicBus=null,sfxBus=null,musicOn=false,nextT=0,step16=0,silentEl=null;
@@ -425,7 +436,7 @@ function update(dt){
   if(mode!=='play'&&mode!=='hit')return;const r=run;r.t+=dt;
   if(mode==='hit'){r.hitT+=dt;r.shake=Math.max(0,r.shake-dt);r.vy+=G*dt;r.y-=r.vy*dt;if(r.y<0&&!r.fell){r.y=0;r.vy=0;}
     r.fx.forEach(f=>f.t+=dt);r.fx=r.fx.filter(f=>f.t<.5);if(r.hitT>.85)toResult();return;}
-  r.speed=Math.min(SPEEDMAX,SPEED0+r.t*RAMP);const dx=r.speed*dt;r.dist+=dx;r.scroll+=dx;r.score=Math.floor(r.dist/8)+r.notes*10;
+  r.speed=Math.min(SPEEDMAX*SPF,(SPEED0+r.t*RAMP)*SPF);const dx=r.speed*dt;r.dist+=dx;r.scroll+=dx;r.score=Math.floor(r.dist/8)+r.notes*10;
   r.hintT-=dt;r.landT=Math.max(0,r.landT-dt);r.dblT=Math.max(0,r.dblT-dt);if(r.buffer>0)r.buffer=Math.max(0,r.buffer-dt);
   // vertical motion (screen y up = positive r.y)
   const overPit=r.pits.some(p=>PX>p.x+4&&PX<p.x+p.w-4);
@@ -456,19 +467,30 @@ function hitObstacle(){const r=run;mode='hit';r.hitT=0;r.shake=.3;r.vy=-120;r.y=
 function toResult(){const r=run;newBest=r.score>save.best;if(newBest){save.best=r.score;persist();}mode='result';modeT=0;sfx('over');}
 
 /* ================= UI layout (internal pixels) ================= */
-const UI=PORT?{
+const UI_T={
   title:[{id:'start',x:10,y:328,w:96,h:26,label:'게임시작',primary:true},{id:'howto',x:110,y:328,w:96,h:26,label:'게임방법'},{id:'sound',x:6,y:6,w:16,h:16,icon:'sound'}],
   howto:[{id:'close',x:78,y:318,w:60,h:22,label:'닫기',primary:true}],
   play:[{id:'pause',x:W-38,y:6,w:16,h:16,icon:'pause'},{id:'sound',x:W-20,y:6,w:16,h:16,icon:'sound'}],
   pause:[{id:'resume',x:34,y:196,w:72,h:22,label:'계속하기',primary:true},{id:'home',x:110,y:196,w:72,h:22,label:'처음으로'},{id:'sound',x:W-20,y:6,w:16,h:16,icon:'sound'}],
   result:[{id:'retry',x:16,y:290,w:88,h:24,label:'다시 하기',primary:true},{id:'home',x:112,y:290,w:88,h:24,label:'처음으로'}],
-  hit:[]}:{
+  hit:[]};
+const UI_W={
   title:[{id:'start',x:150,y:116,w:82,h:24,label:'게임시작',primary:true},{id:'howto',x:240,y:116,w:72,h:24,label:'게임방법'},{id:'sound',x:6,y:6,w:16,h:16,icon:'sound'}],
   howto:[{id:'close',x:130,y:150,w:60,h:22,label:'닫기',primary:true}],
   play:[{id:'pause',x:280,y:6,w:16,h:16,icon:'pause'},{id:'sound',x:298,y:6,w:16,h:16,icon:'sound'}],
   pause:[{id:'resume',x:94,y:96,w:64,h:22,label:'계속하기',primary:true},{id:'home',x:164,y:96,w:62,h:22,label:'처음으로'},{id:'sound',x:298,y:6,w:16,h:16,icon:'sound'}],
   result:[{id:'retry',x:88,y:136,w:70,h:24,label:'다시 하기',primary:true},{id:'home',x:164,y:136,w:68,h:24,label:'처음으로'}],
   hit:[]};
+let UI={};
+const FRAMED={howto:1,pause:1,result:1};                // windows are drawn in a design frame centred on screen
+const frameOff=()=>WIDE?[Math.floor((W-320)/2),Math.floor((H-180)/2)]:[Math.floor((W-216)/2),Math.floor((H-384)/2)];
+function titleLayout(){if(WIDE){const lx=Math.round(W*.73);return {lx,ly:OY+20,sx:Math.round(W*.225),by:OY+116};}
+  const B=H-OY-WH;return {lx:Math.floor(W/2),ly:Math.max(6,OY-92),sx:Math.floor(W/2)+8,by:B>=34?OY+WH+Math.floor(B/2)-13:H-30};}
+function buildUI(){const base=WIDE?UI_W:UI_T,tl=titleLayout();UI={howto:base.howto,pause:base.pause.filter(b=>b.id!=='sound'),result:base.result,hit:[]};
+  if(WIDE)UI.title=[{id:'start',x:tl.lx-86,y:tl.by,w:82,h:24,label:'게임시작',primary:true},{id:'howto',x:tl.lx+4,y:tl.by,w:72,h:24,label:'게임방법'}];
+  else{const bw=Math.min(110,Math.floor((W-24)/2));UI.title=[{id:'start',x:Math.floor(W/2)-bw-4,y:tl.by,w:bw,h:26,label:'게임시작',primary:true},{id:'howto',x:Math.floor(W/2)+4,y:tl.by,w:bw,h:26,label:'게임방법'}];}
+  UI.title.push({id:'sound',x:6,y:6,w:16,h:16,icon:'sound'});
+  UI.play=[{id:'pause',x:W-38,y:6,w:16,h:16,icon:'pause'},{id:'sound',x:W-20,y:6,w:16,h:16,icon:'sound'}];}
 function act(id){sfx('ui');
   if(id==='start'||id==='retry')startGame();
   else if(id==='howto'){mode='howto';modeT=0;audioUnlock();}
@@ -477,7 +499,7 @@ function act(id){sfx('ui');
   else if(id==='pause')pauseGame();
   else if(id==='resume')resumeGame();
   else if(id==='sound'){audioUnlock();setMuted(!save.muted);}}
-const uiAt=(x,y)=>(UI[mode]||[]).find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)||null;
+const uiAt=(x,y)=>{if(FRAMED[mode]){const [dx,dy]=frameOff();x-=dx;y-=dy;}return (UI[mode]||[]).find(b=>x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h)||null;};
 
 /* ================= input ================= */
 function toInternal(e){const rc=cv.getBoundingClientRect();return [(e.clientX-rc.left)*W/rc.width,(e.clientY-rc.top)*H/rc.height];}
@@ -507,7 +529,7 @@ function loopLayer(img,off,y){const w=img.width;let x=-(((Math.floor(off)%w)+w)%
 function drawWorld(scroll,t,title){
   ctx.drawImage(SKY,0,0);
   // twinkle a handful of stars
-  for(let i=0;i<(PORT?9:6);i++){const x=(i*53+17)%W,y=(i*29+9)%(80+OY);if(Math.floor(t*1.5+i*1.7)%3===0){ctx.fillStyle=C.cream;ctx.fillRect(x,y,1,1);}}
+  for(let i=0;i<Math.round(W/40);i++){const x=(i*53+17)%W,y=(i*29+9)%(80+OY);if(Math.floor(t*1.5+i*1.7)%3===0){ctx.fillStyle=C.cream;ctx.fillRect(x,y,1,1);}}
   loopLayer(FAR,scroll*.18,OY);
   const mo=scroll*.5;loopLayer(MID,mo,OY);
   // lamp halos with a slow, gentle brightness drift
@@ -542,19 +564,19 @@ function keycap(x,y,label){const w=label.length>2?34:14;stepRect(x,y,w,13,C.crea
 function drawTitle(t){
   drawWorld(132,t,true);
   // big tree behind Somi, canopy sways by one pixel
-  const sw=[0,1,2,1][Math.floor(t*1.2)%4];ctx.drawImage(TITLE_TREE[sw],PORT?-62:-30,OY);
-  if(!PORT)ctx.drawImage(VEIL,0,0);
+  const sw=[0,1,2,1][Math.floor(t*1.2)%4];const tl=titleLayout();ctx.drawImage(TITLE_TREE[sw],WIDE?tl.sx-102:-62,OY);
+  if(VEIL)ctx.drawImage(VEIL,0,0);
   // Somi: breathing (upper body 1px) + back hair sway
-  if(TITLE_SOMI){const sw=TITLE_SOMI.width,sh=TITLE_SOMI.height,sx=(PORT?Math.floor(W/2)+8:72)-Math.floor(sw/2),sy=OY+170-sh,br=Math.floor(t*1.1)%2;
+  if(TITLE_SOMI){const sw=TITLE_SOMI.width,sh=TITLE_SOMI.height,sx=tl.sx-Math.floor(sw/2),sy=OY+170-sh,br=Math.floor(t*1.1)%2;
     ctx.fillStyle=C.stoneDD;ctx.fillRect(sx+4,OY+169,sw-8,2);ctx.fillRect(sx+8,OY+171,sw-16,1);
     const blink=(t%3.4)<.14,img=blink&&TITLE_BLINK?TITLE_BLINK:TITLE_SOMI,cut=Math.round(sh*.56);
     ctx.drawImage(img,0,cut,sw,sh-cut,sx,sy+cut,sw,sh-cut);                 // legs stay planted
     ctx.drawImage(img,0,0,sw,cut+1,sx,sy+br,sw,cut+1);                     // gentle breathing
     if(TITLE_HAIR&&Math.floor(t*.8)%3===1)ctx.drawImage(TITLE_HAIR,sx-1,sy+br);}
-  ctx.drawImage(TITLE_LOGO,(PORT?W/2:234)-Math.floor(TITLE_LOGO.width/2),PORT?28:20);
+  ctx.drawImage(TITLE_LOGO,tl.lx-Math.floor(TITLE_LOGO.width/2),tl.ly);
   drawButtons();
 }
-function drawHowto(t){drawTitle(t);dither(0,0,W,H,'rgba(7,6,18,1)');
+function drawHowto(t){drawTitle(t);dither(0,0,W,H,'rgba(7,6,18,1)');inFrame(320,180,()=>{
   const x=24,y=8,w=272,h=168;windowBox(x,y,w,h);text('게임방법',x+w/2,y+9,'b',C.cream,C.purple,'c');
   // little action strip
   ctx.fillStyle=C.stoneD;ctx.fillRect(x+14,y+75,w-28,1);
@@ -568,7 +590,7 @@ function drawHowto(t){drawTitle(t);dither(0,0,W,H,'rgba(7,6,18,1)');
   row(['SPACE'],'한 번: 점프');row(['SPACE','SPACE'],'공중에서 한 번 더: 2단 점프');
   noteIcon(x+20,ly-1,C.lamp);text('음표 코인을 모으고 장애물과 구멍을 피하세요.',x+34,ly,'s',C.cream);ly+=15;
   ctx.fillStyle=C.cream;ctx.fillRect(x+21,ly-1,3,6);ctx.fillRect(x+20,ly+2,5,6);ctx.fillRect(x+24,ly+1,1,2);text('모바일에서는 화면을 탭하세요.',x+34,ly,'s',C.cream);
-  drawButtons();}
+  drawButtons();});}
 function drawPlay(t){const r=run;const sh=r.shake>0?(Math.floor(t*60)%2?1:-1)*2:0;ctx.save();ctx.translate(sh,0);
   drawWorld(r.scroll,t,false);
   r.pits.forEach(p=>{const x=Math.round(p.x),w=Math.round(p.w);
@@ -592,10 +614,12 @@ function drawPlay(t){const r=run;const sh=r.shake>0?(Math.floor(t*60)%2?1:-1)*2:
   noteIcon(8,8,C.lamp);text(String(r.notes),17,8,'b',C.cream,C.ink);
   text(String(r.score).padStart(5,'0'),8,22,'m',C.creamD,C.ink);
   if(r.hintT>0&&mode==='play'){const a=Math.min(1,r.hintT/.6);ctx.globalAlpha=a>.66?1:(a>.33?.66:.33);
-    const bx=PORT?12:74,by=PORT?OY+WH+18:6,bw=PORT?W-24:172,bh=34;windowBox(bx,by,bw,bh);let kx=bx+10;kx+=keycap(kx,by+6,'SPACE')+4;text('· 탭: 점프',kx,by+8,'s',C.cream);
+    const B=H-OY-WH,bw=Math.min(W-24,200),bx=Math.floor((W-bw)/2),by=(!WIDE&&B>=44)?OY+WH+Math.floor((B-34)/2):(WIDE?6:30),bh=34;windowBox(bx,by,bw,bh);let kx=bx+10;kx+=keycap(kx,by+6,'SPACE')+4;text('· 탭: 점프',kx,by+8,'s',C.cream);
     text('공중에서 한 번 더 누르면 2단 점프',bx+bw/2,by+22,'s',C.creamD,null,'c');ctx.globalAlpha=1;}
-  drawButtons();}
-function drawHowtoP(t){drawTitle(t);dither(0,0,W,H,C.night);
+  if(!FRAMED[mode])drawButtons();}
+function inFrame(dw,dh,fn){const sw=W,sh=H,dx=Math.floor((W-dw)/2),dy=Math.floor((H-dh)/2);ctx.save();ctx.translate(dx,dy);W=dw;H=dh;
+  try{fn();}finally{W=sw;H=sh;ctx.restore();}}
+function drawHowtoP(t){drawTitle(t);dither(0,0,W,H,C.night);inFrame(216,384,()=>{
   const x=8,y=24,w=W-16,h=328;windowBox(x,y,w,h);text('게임방법',W/2,y+10,'b',C.cream,C.purple,'c');
   ctx.fillStyle=C.stoneD;ctx.fillRect(x+10,y+86,w-20,1);
   ctx.drawImage(SOMI.run[Math.floor(t*10)%8],x+8,y+35);ctx.drawImage(SOMI.jump,x+66,y+28);ctx.drawImage(SOMI.dbl,x+124,y+24);
@@ -609,9 +633,9 @@ function drawHowtoP(t){drawTitle(t);dither(0,0,W,H,C.night);
   ctx.fillStyle=C.night;ctx.fillRect(x+82,ly+8,30,6);ctx.fillStyle=C.stoneD;ctx.fillRect(x+80,ly+6,2,8);ctx.fillRect(x+112,ly+6,2,8);ctx.fillStyle=C.stoneL;ctx.fillRect(x+70,ly+6,10,2);ctx.fillRect(x+114,ly+6,10,2);
   ctx.drawImage(OB.stand.img,x+160,ly-34);ly+=30;
   ctx.fillStyle=C.cream;ctx.fillRect(x+15,ly-1,3,6);ctx.fillRect(x+14,ly+2,5,6);ctx.fillRect(x+18,ly+1,1,2);text('모바일에서는 화면을 탭하세요.',x+26,ly,'s',C.cream);
-  drawButtons();}
-function drawPauseP(t){drawPlay(t);dither(0,0,W,H,C.night);windowBox(24,150,W-48,80);text('일시정지',W/2,164,'b',C.cream,C.purple,'c');drawButtons();}
-function drawResultP(t){drawPlay(t);dither(0,0,W,H,C.night);const r=run,x=8,y=70,w=W-16,h=256;windowBox(x,y,w,h);
+  drawButtons();});}
+function drawPauseP(t){drawPlay(t);dither(0,0,W,H,C.night);inFrame(216,384,()=>{windowBox(24,150,W-48,80);text('일시정지',W/2,164,'b',C.cream,C.purple,'c');drawButtons();});}
+function drawResultP(t){drawPlay(t);dither(0,0,W,H,C.night);inFrame(216,384,()=>{const r=run,x=8,y=70,w=W-16,h=256;windowBox(x,y,w,h);
   text('오늘 밤, 이만큼의',W/2,y+14,'m',C.cream,C.purple,'c');text('음악을 모았어요.',W/2,y+30,'m',C.cream,C.purple,'c');
   const s=textSprite(String(r.score),'l',C.cream,C.purple);const big=3;const sx=W/2-Math.floor(s.textW*big/2);
   ctx.drawImage(s,0,0,s.width,s.height,sx,y+54-s.top*big,s.width*big,s.height*big);
@@ -620,9 +644,9 @@ function drawResultP(t){drawPlay(t);dither(0,0,W,H,C.night);const r=run,x=8,y=70
   ctx.fillStyle=C.purple;ctx.fillRect(x+16,y+152,w-32,1);
   text('최고 기록',x+32,y+162,'m',C.cream);text(String(save.best),x+w-20,y+162,'b',C.lamp,null,'r');
   if(newBest&&Math.floor(t*3)%2===0){stepRect(x+92,y+160,28,13,C.lamp,C.navy);text('NEW',x+106,y+163,'s',C.navy,null,'c');}
-  drawButtons();}
-function drawPause(t){drawPlay(t);dither(0,0,W,H,C.night);windowBox(80,58,160,70);text('일시정지',W/2,70,'b',C.cream,C.purple,'c');drawButtons();}
-function drawResult(t){drawPlay(t);dither(0,0,W,H,C.night);const r=run,x=40,y=14,w=240,h=156;windowBox(x,y,w,h);
+  drawButtons();});}
+function drawPause(t){drawPlay(t);dither(0,0,W,H,C.night);inFrame(320,180,()=>{windowBox(80,58,160,70);text('일시정지',W/2,70,'b',C.cream,C.purple,'c');drawButtons();});}
+function drawResult(t){drawPlay(t);dither(0,0,W,H,C.night);inFrame(320,180,()=>{const r=run,x=40,y=14,w=240,h=156;windowBox(x,y,w,h);
   text('오늘 밤, 이만큼의 음악을 모았어요.',W/2,y+12,'m',C.cream,C.purple,'c');
   const s=textSprite(String(r.score),'l',C.cream,C.purple);const big=2;const sx=W/2-Math.floor(s.textW*big/2);
   ctx.drawImage(s,0,0,s.width,s.height,sx,y+26-s.top*big,s.width*big,s.height*big);
@@ -631,17 +655,19 @@ function drawResult(t){drawPlay(t);dither(0,0,W,H,C.night);const r=run,x=40,y=14
   ctx.fillStyle=C.purple;ctx.fillRect(x+40,y+96,w-80,1);
   text('최고 기록',x+56,y+102,'m',C.cream);text(String(save.best),x+w-46,y+102,'b',C.lamp,null,'r');
   if(newBest&&Math.floor(t*3)%2===0){stepRect(x+116,y+100,28,13,C.lamp,C.navy);text('NEW',x+130,y+103,'s',C.navy,null,'c');}
-  drawButtons();}
+  drawButtons();});}
 
 /* ================= main loop ================= */
 let last=performance.now(),acc=0;
 function frame(nowMs){requestAnimationFrame(frame);let dt=(nowMs-last)/1000;last=nowMs;if(dt>.1)dt=.1;now=nowMs/1000;modeT+=dt;
   acc+=dt;while(acc>=STEP){update(STEP);acc-=STEP;}
   ctx.imageSmoothingEnabled=false;
-  if(mode==='title')drawTitle(now);else if(mode==='howto')(PORT?drawHowtoP:drawHowto)(now);else if(mode==='play'||mode==='hit')drawPlay(now);
-  else if(mode==='pause')(PORT?drawPauseP:drawPause)(now);else if(mode==='result')(PORT?drawResultP:drawResult)(now);}
+  if(mode==='title')drawTitle(now);else if(mode==='howto')(WIDE?drawHowto:drawHowtoP)(now);else if(mode==='play'||mode==='hit')drawPlay(now);
+  else if(mode==='pause')(WIDE?drawPause:drawPauseP)(now);else if(mode==='result')(WIDE?drawResult:drawResultP)(now);}
+layoutReady=true;rebake();
+addEventListener('resize',fit);if(window.visualViewport)visualViewport.addEventListener('resize',fit);
 requestAnimationFrame(frame);
-window.__game={step:n=>{for(let i=0;i<n;i++)update(STEP);},C:{PX,GROUND,TAPEX,TD_APEX,G},get mode(){return mode;},get run(){return run;},pressJump,startGame,act,get best(){return save.best;},OB,spawnSegment};
+window.__game={step:n=>{for(let i=0;i<n;i++)update(STEP);},get C(){return {PX,GROUND,TAPEX,TD_APEX,G,W,H};},get mode(){return mode;},get run(){return run;},pressJump,startGame,act,get best(){return save.best;},OB,spawnSegment};
 })();
 </script>
 <!-- Fonts: Galmuri © 2019–2025 Lee Minseo, SIL Open Font License 1.1 -->
