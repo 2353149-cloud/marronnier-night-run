@@ -26,6 +26,7 @@ canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;outli
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="320" height="180" tabindex="0" aria-label="마로니에 나이트 런 게임 화면. 엔터로 시작, 스페이스바로 점프"></canvas></div>
+<div id="safe" aria-hidden="true" style="position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)"></div>
 <div id="rot" hidden><span>화면을 가로로 돌리면 더 크게 플레이할 수 있어요</span></div>
 <script>
 (async function(){
@@ -60,7 +61,9 @@ const cv=document.getElementById('c'),ctx=cv.getContext('2d');ctx.imageSmoothing
 let scale=1;
 let layoutReady=false;
 function fit(){
-  const vv=window.visualViewport,vw=Math.max(200,vv?vv.width:innerWidth),vh=Math.max(200,vv?vv.height:innerHeight);
+  // usable area = visible viewport minus notches / home indicator / rounded corners (safe-area insets)
+  const vv=window.visualViewport,sa=getComputedStyle(document.getElementById('safe')),px=v=>parseFloat(v)||0;
+  const vw=Math.max(200,(vv?vv.width:innerWidth)-px(sa.paddingLeft)-px(sa.paddingRight)),vh=Math.max(160,(vv?vv.height:innerHeight)-px(sa.paddingTop)-px(sa.paddingBottom));
   const wide=vw/vh>=1.2,mw=wide?320:216,mh=wide?180:344;
   let s=Math.min(vw/mw,vh/mh);if(s>=2)s=Math.floor(s);                   // crisp integer zoom whenever pixels are at least 2x
   let w=Math.floor(vw/s),h=Math.floor(vh/s);w=Math.min(w,wide?540:420);h=Math.min(h,wide?320:560);
